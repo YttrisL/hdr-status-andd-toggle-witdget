@@ -2,8 +2,8 @@
 
 A tiny always-on-top overlay that shows, at a glance, whether HDR is on or off, and switches it with one click.
 
-Windows only gives you the HDR switch deep in *Settings → System → Display*, or the `Win + Alt + B` shortcut,
-which acts on whatever screen has focus and shows nothing. This widget sits wherever you put it, tells you the
+Windows only gives you the HDR switch deep in *Settings → System → Display*, or the `Win + Alt + B` shortcut
+which acts on all screens at once. This widget sits wherever you put it, tells you the
 state, and lets you pick exactly which monitors it controls.
 
 It works best with multiple monitors, where it can sit on a side screen while you play on the HDR one, but it
