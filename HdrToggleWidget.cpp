@@ -27,6 +27,7 @@ namespace Gdiplus { using std::min; using std::max; }
 #include <cmath>
 #include <cstdlib>
 #include <cwchar>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -70,6 +71,7 @@ enum MenuId {
     ID_SETTINGS = 25,
     ID_AUTOSTART = 30,
     ID_DIAG = 40,
+    ID_GAMMA0 = 50,  // "No gamma correction"; the gamma curves follow (ID_GAMMA0 + 1 ...)
     ID_EXIT = 99,
     ID_MON0 = 100,   // + index of the monitor in the list
 };
@@ -82,8 +84,20 @@ struct Settings {
     bool locked = false;
     int  size = 1;
     std::wstring monitors;    // monitors whose HDR is shown and switched, separated by ; (empty = every HDR-capable one)
+    double gamma = 0;         // gamma curve loaded while HDR is on (0 = no gamma correction)
     std::wstring hideOver;    // programs whose windows hide the widget (Hyper-V VM window by default)
 };
+
+// The curves of the right-click menu, after "No gamma correction". A hand-edited value from 1.0 to 4.0 also works.
+static const double kGammas[] = { 2.2, 2.4, 2.6, 2.8, 3.0 };
+
+// "none", "2.2", "3.0", "2.35"
+static std::wstring GammaText(double g) {
+    if (g <= 0) return L"none";
+    wchar_t b[16];
+    swprintf_s(b, std::fabs(g * 10 - std::round(g * 10)) < 1e-9 ? L"%.1f" : L"%g", g);
+    return b;
+}
 
 static Settings     g_cfg;
 static std::wstring g_iniPath;
@@ -124,6 +138,8 @@ static void LoadSettings() {
     g_cfg.locked   = IniGet(L"Locked", 0) != 0;
     g_cfg.size     = std::clamp(IniGet(L"Size", 1), 0, 2);
     g_cfg.monitors = IniGetStr(L"Monitors", L"");               // empty = every HDR-capable monitor
+    const double gamma = _wtof(IniGetStr(L"Gamma", L"none").c_str());   // "none" reads as 0
+    g_cfg.gamma    = gamma >= 1.0 && gamma <= 4.0 ? gamma : 0;
     g_cfg.hideOver = IniGetStr(L"HideOver", L"vmconnect.exe");  // empty = never hide
 }
 
@@ -133,6 +149,7 @@ static void SaveSettings() {
     IniSet(L"Locked", g_cfg.locked ? 1 : 0);
     IniSet(L"Size", g_cfg.size);
     WritePrivateProfileStringW(L"Widget", L"Monitors", g_cfg.monitors.c_str(), g_iniPath.c_str());
+    WritePrivateProfileStringW(L"Widget", L"Gamma", GammaText(g_cfg.gamma).c_str(), g_iniPath.c_str());
     WritePrivateProfileStringW(L"Widget", L"HideOver", g_cfg.hideOver.c_str(), g_iniPath.c_str());
     FileStamp(g_iniPath, g_iniStamp);  // our own write must not trigger a reload
 }
@@ -225,6 +242,8 @@ static const wchar_t kIniHeader[] =
     L";               each one is a monitor id (right-click > Diagnostics lists them), a monitor name or a display\r\n"
     L";               number, e.g. Monitors=1;2 or Monitors=DELA1B2#4352. Empty = every HDR-capable monitor.\r\n"
     L";               The right-click menu > HDR monitors fills this in for you.\r\n"
+    L"; Gamma         gamma curve loaded while HDR is on: none, 2.2, 2.4, 2.6, 2.8 or 3.0 (any value from 1.0 to 4.0).\r\n"
+    L";               The right-click menu > Gamma correction sets it.\r\n"
     L"; HideOver      programs the widget hides behind when their window covers it, separated by ;\r\n"
     L";               e.g. vmconnect.exe;mstsc.exe for Hyper-V and Remote Desktop. Empty = never hide.\r\n"
     L"; Size          0 small, 1 medium, 2 large.\r\n";
@@ -392,6 +411,7 @@ struct HdrInfo {
     bool   ok = false;          // the monitor answered
     bool   supported = false;   // HDR-capable: monitor, cable and graphics card
     bool   on = false;          // HDR is on: "Use HDR" in Windows settings (v2) or advanced color enabled (v1)
+    bool   active = false;      // the monitor is really in HDR mode right now (what the gamma curve needs)
     bool   v2 = false;          // read with the Windows 11 24H2 calls
     bool   userOn = false;      // v2: "Use HDR" is on in Windows settings
     bool   limited = false;     // advanced color blocked by Windows
@@ -412,6 +432,7 @@ static HdrInfo ReadHdr(const LUID& adapter, UINT32 target) {
         h.mode = (int)i2.activeColorMode;
         h.userOn = (i2.value & C2_HDR_USER) != 0;
         h.on = h.userOn;   // "Use HDR" in Windows settings: the very switch this widget flips (Win+Alt+B does the same)
+        h.active = i2.activeColorMode == kModeHdr;
         h.limited = (i2.value & C2_LIMITED) != 0;
         h.bits = i2.bitsPerColorChannel;
         return h;
@@ -425,7 +446,7 @@ static HdrInfo ReadHdr(const LUID& adapter, UINT32 target) {
     if (DisplayConfigGetDeviceInfo(&i1.header) == ERROR_SUCCESS) {
         h.ok = true;
         h.supported = i1.advancedColorSupported != 0;
-        h.on = i1.advancedColorEnabled != 0;
+        h.on = h.active = i1.advancedColorEnabled != 0;
         h.userOn = h.on;
         h.limited = i1.advancedColorForceDisabled != 0;
         h.bits = i1.bitsPerColorChannel;
@@ -733,6 +754,150 @@ static int CommandLineSwitch(int mode /*0 off, 1 on, 2 toggle*/) {
     return res.failed ? 2 : 0;
 }
 
+// ---------------------------------------------------------------- gamma correction
+//
+// With HDR on, Windows shows SDR content (the desktop, most apps and games) with the piecewise sRGB curve instead of the
+// pure gamma it was made for: the shadows come out lifted and washed out. When a gamma is chosen (right-click > Gamma
+// correction), a 256-point correction curve is loaded into the graphics card's gamma ramp of every monitor that is in HDR
+// mode and that the widget controls, and taken off again when HDR goes off or the widget exits. The curve is built from
+// the monitor's SDR white level (the "SDR content brightness" slider), after dylanraga's sRGB-to-gamma LUT generator
+// (https://dylanraga.github.io/gen-srgb-to-gamma-lut/), the same maths as the HDR Gamma Fix tray app.
+
+// SMPTE ST 2084 (PQ)
+static double PqEotf(double v) {
+    const double p = std::pow(v, 1 / 78.84375);
+    return 10000 * std::pow(std::max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125);
+}
+static double PqInvEotf(double nits) {
+    const double p = std::pow(nits / 10000, 0.1593017578125);
+    return std::pow((0.8359375 + 18.8515625 * p) / (1 + 18.6875 * p), 78.84375);
+}
+static double SrgbInvEotf(double l) { return l <= 0.00313066844250063 ? l * 12.92 : 1.055 * std::pow(l, 1 / 2.4) - 0.055; }
+
+// What the ramp must output for the input v (0..1) so that SDR content follows a pure gamma instead of sRGB.
+// NVIDIA (and Intel): the ramp works on the PQ signal, which depends on the SDR white level (nits).
+// AMD: the ramp works before the PQ encoding, so the white level does not matter.
+static double GammaCurve(double v, double white, double gamma, bool amd) {
+    if (v <= 0) return 0;
+    if (amd) return SrgbInvEotf(std::pow(v, gamma));
+    const double nits = PqEotf(v);
+    if (nits > white) return v;   // above SDR white it is HDR content: left alone
+    return PqInvEotf(white * std::pow(SrgbInvEotf(nits / white), gamma));
+}
+
+typedef WORD Ramp[3][256];   // red, green, blue
+
+static void BuildRamp(Ramp& r, double white, double gamma, bool amd) {
+    for (int i = 0; i < 256; ++i)
+        r[0][i] = r[1][i] = r[2][i] = (WORD)std::lround(std::clamp(GammaCurve(i / 255.0, white, gamma, amd), 0.0, 1.0) * 65535);
+}
+
+static void IdentityRamp(Ramp& r) {
+    for (int i = 0; i < 256; ++i) r[0][i] = r[1][i] = r[2][i] = (WORD)(i * 257);
+}
+
+static bool IsIdentity(const Ramp& r) {
+    for (int c = 0; c < 3; ++c)
+        for (int i = 0; i < 256; ++i)
+            if (std::abs((int)r[c][i] - i * 257) > 512) return false;
+    return true;
+}
+
+// Reads (set = false) or loads (set = true) the gamma ramp of display \\.\DISPLAY<number>.
+static bool RampIo(int number, bool set, Ramp& r) {
+    wchar_t dev[32];
+    swprintf_s(dev, L"\\\\.\\DISPLAY%d", number);
+    HDC dc = CreateDCW(L"DISPLAY", dev, nullptr, nullptr);
+    if (!dc) return false;
+    const BOOL ok = set ? SetDeviceGammaRamp(dc, r) : GetDeviceGammaRamp(dc, r);
+    DeleteDC(dc);
+    return ok != 0;
+}
+
+// Windows' "SDR content brightness" of the monitor, in nits (the slider goes from 80 to 480).
+static double SdrWhiteNits(const Monitor& m) {
+    DISPLAYCONFIG_SDR_WHITE_LEVEL s{};
+    s.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL;
+    s.header.size = sizeof(s);
+    s.header.adapterId = m.adapter;
+    s.header.id = m.target;
+    return DisplayConfigGetDeviceInfo(&s.header) == ERROR_SUCCESS && s.SDRWhiteLevel ? s.SDRWhiteLevel / 1000.0 * 80 : 80;
+}
+
+// true if the graphics card behind display \\.\DISPLAY<number> is an AMD one (PCI vendor 1002).
+static bool IsAmdAdapter(int number) {
+    wchar_t dev[32];
+    swprintf_s(dev, L"\\\\.\\DISPLAY%d", number);
+    DISPLAY_DEVICEW d{ sizeof(d) };
+    for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &d, 0); ++i)
+        if (_wcsicmp(d.DeviceName, dev) == 0) return wcsstr(d.DeviceID, L"VEN_1002") != nullptr;
+    return false;
+}
+
+struct GammaState {
+    int number = 0;               // the display the curve is loaded on
+    double white = 0, gamma = 0;  // what it was built for
+    bool failed = false;          // the graphics driver refused it
+    int  age = 0;                 // ticks since it was loaded
+    std::vector<WORD> seen;       // the ramp as read back right after loading (empty: the read-back shows nothing usable)
+};
+static std::map<std::wstring, GammaState> g_gamma;   // by monitor id: the monitors our curve is loaded on
+static bool g_gammaForce = false;                    // load it again at the next tick (the display mode changed)
+
+static void ResetRamp(int number) {
+    Ramp r;
+    IdentityRamp(r);
+    RampIo(number, true, r);
+}
+
+// Once per tick: loads the curve on the monitors that are in HDR mode, loads it again when the SDR white level or the
+// chosen gamma changed or when Windows reset the ramp (it does that when HDR is switched, after sleep, with Settings open...),
+// and takes it off monitors that left HDR mode, are no longer controlled by the widget, or when no gamma is chosen.
+// Some graphics drivers read back an untouched ramp whatever was loaded: for those the curve cannot be checked, so it is
+// simply sent again every 10 seconds (harmless, it is the same curve).
+static void UpdateGamma() {
+    const std::vector<std::wstring> tokens = SplitList(g_cfg.monitors, L";");
+    for (const Monitor& m : g_mon) {
+        if (!m.hdr.ok) continue;   // no answer right now: leave it as it is
+        auto it = g_gamma.find(m.id);
+        const bool wanted = g_cfg.gamma > 0 && m.hdr.active && m.number > 0 && IsTarget(m, tokens);
+        if (!wanted) {
+            if (it != g_gamma.end()) {
+                ResetRamp(it->second.number);
+                g_gamma.erase(it);
+            }
+            continue;
+        }
+        const bool amd = IsAmdAdapter(m.number);
+        const double white = amd ? 0 : SdrWhiteNits(m);
+        bool reload = it == g_gamma.end() || g_gammaForce;
+        if (!reload) {
+            const GammaState& s = it->second;
+            Ramp cur;
+            reload = s.failed || s.number != m.number || s.gamma != g_cfg.gamma || s.white != white ||
+                     (s.seen.empty() ? ++it->second.age >= 10
+                                     : RampIo(m.number, false, cur) && memcmp(cur, s.seen.data(), sizeof(Ramp)) != 0);
+        }
+        if (!reload) continue;
+        if (it != g_gamma.end() && it->second.number != m.number) ResetRamp(it->second.number);   // the display was renumbered
+        GammaState s;
+        s.number = m.number;
+        s.white = white;
+        s.gamma = g_cfg.gamma;
+        Ramp r, cur;
+        BuildRamp(r, white, g_cfg.gamma, amd);
+        s.failed = !RampIo(m.number, true, r);
+        if (!s.failed && RampIo(m.number, false, cur) && !IsIdentity(cur)) s.seen.assign(&cur[0][0], &cur[0][0] + 3 * 256);
+        g_gamma[m.id] = std::move(s);
+    }
+    g_gammaForce = false;
+}
+
+static void RevertGamma() {
+    for (auto& kv : g_gamma) ResetRamp(kv.second.number);
+    g_gamma.clear();
+}
+
 // ---------------------------------------------------------------- window
 
 static HWINEVENTHOOK g_fgHook = nullptr;
@@ -962,7 +1127,7 @@ static std::wstring DiagnosticText() {
 
     t += L"Monitors setting: ";
     t += tokens.empty() ? std::wstring(L"(empty) every HDR-capable monitor") : g_cfg.monitors;
-    t += L"\r\n\r\n";
+    t += L"\r\nGamma correction: " + (g_cfg.gamma > 0 ? L"gamma " + GammaText(g_cfg.gamma) : std::wstring(L"none")) + L"\r\n\r\n";
     if (g_mon.empty()) t += L"No active monitor found.\r\n";
     for (size_t i = 0; i < g_mon.size(); ++i) {
         const Monitor& m = g_mon[i];
@@ -988,6 +1153,13 @@ static std::wstring DiagnosticText() {
             if (m.hdr.v2 && m.hdr.on && m.hdr.mode != (int)kModeHdr)
                 t += L"\r\n    \"Use HDR\" is on, but this monitor is not in HDR mode (virtual display, or Windows cannot use HDR on it right now)";
             if (m.hdr.limited) t += L"  (blocked by Windows)";
+        }
+        if (g_cfg.gamma > 0 && m.hdr.active) {
+            const auto it = g_gamma.find(m.id);
+            swprintf_s(buf, L"\r\n    gamma curve: %s   [SDR white level %.0f nits, %s curve]",
+                       it == g_gamma.end() ? L"not loaded" : it->second.failed ? L"refused by the graphics driver" : L"loaded",
+                       SdrWhiteNits(m), IsAmdAdapter(m.number) ? L"AMD" : L"NVIDIA / other");
+            t += buf;
         }
         t += L"\r\n    shown and switched by the widget: ";
         t += IsTarget(m, tokens) ? L"yes" : L"no";
@@ -1051,6 +1223,7 @@ static void Tick() {
     } else if (!g_toggling) {                             // while switching, the switch decides: no flicker
         if (g_topoDirty || ++g_topoTick >= kTopologyEvery) RefreshTopology();
         else ReadStates();
+        UpdateGamma();
         st = ComputeState();
         // A monitor that blinks out for a moment (mode change) must not flash "N/A": it takes two ticks in a row.
         if (st == ST_NODATA && g_noDataTicks < 2) {
@@ -1082,6 +1255,7 @@ static void ShowMenu() {
     HMENU m = CreatePopupMenu();
     HMENU mSize = CreatePopupMenu();
     HMENU mMon = CreatePopupMenu();
+    HMENU mGamma = CreatePopupMenu();
 
     const bool canSwitch = !g_demo && !g_toggling && ComputeState() != ST_NODATA;
     AppendMenuW(m, MF_STRING | (canSwitch ? 0 : MF_GRAYED), ID_TOGGLE, g_state == ST_ON ? L"Turn HDR off" : L"Turn HDR on");
@@ -1105,6 +1279,16 @@ static void ShowMenu() {
     }
     if (g_mon.empty()) AppendMenuW(mMon, MF_STRING | MF_GRAYED, 0, L"No monitor found");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)mMon, L"HDR monitors");
+
+    AppendMenuW(mGamma, MF_STRING, ID_GAMMA0, L"No gamma correction");
+    AppendMenuW(mGamma, MF_SEPARATOR, 0, nullptr);
+    int gammaSel = g_cfg.gamma <= 0 ? 0 : -1;   // (a hand-edited value that is not in the menu ticks nothing)
+    for (int i = 0; i < (int)ARRAYSIZE(kGammas); ++i) {
+        AppendMenuW(mGamma, MF_STRING, ID_GAMMA0 + 1 + i, (L"Gamma " + GammaText(kGammas[i])).c_str());
+        if (std::fabs(kGammas[i] - g_cfg.gamma) < 1e-9) gammaSel = 1 + i;
+    }
+    if (gammaSel >= 0) CheckMenuRadioItem(mGamma, ID_GAMMA0, ID_GAMMA0 + (UINT)ARRAYSIZE(kGammas), ID_GAMMA0 + gammaSel, MF_BYCOMMAND);
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)mGamma, L"Gamma correction");
 
     AppendMenuW(m, MF_STRING | (g_cfg.locked ? MF_CHECKED : 0), ID_LOCK, L"Lock position");
     AppendMenuW(mSize, MF_STRING, ID_SIZE0, L"Small");
@@ -1166,7 +1350,11 @@ static void ShowMenu() {
         DestroyWindow(g_hwnd);
         break;
     default:
-        if (cmd >= ID_MON0 && cmd < ID_MON0 + kMaxMenuMonitors) {
+        if (cmd >= ID_GAMMA0 && cmd <= ID_GAMMA0 + ARRAYSIZE(kGammas)) {
+            g_cfg.gamma = cmd == ID_GAMMA0 ? 0 : kGammas[cmd - ID_GAMMA0 - 1];
+            SaveSettings();
+            Tick();   // loaded (or taken off) right away
+        } else if (cmd >= ID_MON0 && cmd < ID_MON0 + kMaxMenuMonitors) {
             ToggleMonitorSelection(cmd - ID_MON0);
             SaveSettings();
             Tick();
@@ -1265,10 +1453,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     case WM_DISPLAYCHANGE:
         g_topoDirty = true;   // a monitor came or went, or HDR / the mode changed: look again at the next tick
+        g_gammaForce = true;  // and load the gamma curve again, Windows may have reset it
         EnsureOnScreen(false);
         return 0;
 
     case WM_DESTROY:
+        RevertGamma();        // do not leave a curve behind that nothing looks after any more
         PostQuitMessage(0);
         return 0;
     }

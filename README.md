@@ -25,13 +25,15 @@ works just as well on a single monitor.
   switches anything.
 - **Choose your monitors**: one, several, or every HDR-capable monitor. Right-click → *HDR monitors* and tick
   the ones you want.
+- **Gamma correction** (optional): while HDR is on, loads a gamma 2.2, 2.4, 2.6, 2.8 or 3.0 curve so SDR content
+  stops looking washed out. Right-click → *Gamma correction*. Off by default.
 - **Put it anywhere**: drag it anywhere, even over the taskbar, then lock it. It comes back to the same spot
   after a reboot.
 - **App exceptions**: list the apps it shouldn't stay on top of. When one of them is in front of the widget, the
   widget steps aside.
 - **Your words, your colors**: rename every state and pick its color in a small text file. Changes show up
   instantly. Three text sizes.
-- **Featherweight**: one ~200 KB native exe, no runtime to install, no admin rights, about 0.1 % of one CPU core
+- **Featherweight**: one ~250 KB native exe, no runtime to install, no admin rights, about 0.1 % of one CPU core
   and a couple of MB of RAM. It never steals focus and has no taskbar button. It doesn't use the network.
 
 ## Install
@@ -48,8 +50,8 @@ Don't want it at startup? Untick **Start with Windows** in its right-click menu.
 
 - **Click** the text to switch HDR: on if it is off, off if it is on.
 - **Drag** the text to move it (while *Lock position* is off). A click that doesn't move still switches HDR.
-- **Right-click** for the menu: turn HDR on or off, choose the monitors, lock position, text size, edit settings,
-  start with Windows, diagnostics, exit.
+- **Right-click** for the menu: turn HDR on or off, choose the monitors, gamma correction, lock position, text
+  size, edit settings, start with Windows, diagnostics, exit.
 
 ### Choosing the monitors
 
@@ -60,6 +62,24 @@ can't do HDR is listed greyed out. Unticking the last monitor goes back to *All*
 - With several monitors chosen, the widget shows **HDR ON** only when *all* of them are on. If one is still off,
   it shows **HDR OFF**, and a click turns them all on.
 - A monitor that is unplugged right now stays in your list, so it is picked up again when it comes back.
+
+### Gamma correction
+
+With HDR on, Windows shows SDR content (the desktop, most apps and games) with the sRGB curve, not the pure
+gamma 2.2 most monitors and content are made for. Shadows come out lifted and washed out. Right-click →
+**Gamma correction** and pick **Gamma 2.2**, **2.4**, **2.6**, **2.8** or **3.0** (a higher gamma gives darker
+shadows). **No gamma correction** is the default, and your choice is kept in the settings file.
+
+- The curve is loaded by the widget itself, with no helper program, as soon as a monitor is really in HDR mode,
+  and **taken off** when HDR goes off, when you pick *No gamma correction*, and when you exit the widget.
+- It only touches the monitors the widget controls (see *Choosing the monitors*), and leaves HDR content alone.
+- It follows the *SDR content brightness* slider of Windows, and loads the curve again if Windows resets it
+  (switching HDR, sleep, opening Windows settings...).
+- If the widget is killed instead of exited (Task Manager, a crash), it can't take the curve off: it stays until
+  Windows resets it, for example at the next restart.
+- `--on` from the command line does not load a curve: only the running widget does.
+- On a monitor connected to an AMD graphics card the AMD variant of the curve is used, on any other the NVIDIA
+  one (like HDR Gamma Fix). If the graphics driver refuses the curve, *Diagnostics* says so.
 
 ### Settings file
 
@@ -79,6 +99,9 @@ The monitors are in `Monitors`, separated by `;`. Empty means every HDR-capable 
 
 For example `Monitors=1;2`, or `Monitors=DELA1B2#4352`.
 
+The gamma is in `Gamma`: `none` (the default), `2.2`, `2.4`, `2.6`, `2.8` or `3.0`. Any other value from `1.0` to
+`4.0` works too (for example `Gamma=2.35`).
+
 ### From the command line
 
 `HdrToggleWidget.exe --on`, `--off` or `--toggle` switches the chosen monitors without showing the widget, which
@@ -87,8 +110,9 @@ and `3` if there is no HDR-capable monitor to switch.
 
 ## Privacy
 
-The widget never connects to the internet: it only asks Windows about your monitors and writes its own settings
-file. Nothing about you or your PC leaves your computer.
+The widget never connects to the internet: it only asks Windows about your monitors, switches HDR, loads the gamma
+curve into your graphics driver when you choose one, and writes its own settings file. Nothing about you or your
+PC leaves your computer.
 
 ## Compatibility
 
@@ -98,7 +122,9 @@ management* are separate settings, the widget follows the **Use HDR** switch.
 So far it has been tested on Windows 11 inside a virtual machine: reading the state, switching it, choosing the
 monitors and the settings file all work there. A virtual display never really enters HDR mode, so it hasn't been
 tried on a physical HDR monitor yet. If a monitor refuses to switch, right-click → *Diagnostics* says what
-Windows reports for it.
+Windows reports for it. The gamma curves match the reference LUT of HDR Gamma Fix to the last digit and the
+loading logic was tested against a simulated graphics driver, but a virtual display has no gamma ramp, so the
+effect on a real screen hasn't been seen yet.
 
 ## Build from source
 
@@ -107,3 +133,10 @@ Install Visual Studio 2022 (or Build Tools 2022) with *Desktop development with 
 ## License
 
 [MIT](LICENSE)
+
+## Credits
+
+The gamma curves come from [Dylan Raga](https://github.com/dylanraga)'s sRGB-to-gamma research and
+[LUT generator](https://dylanraga.github.io/gen-srgb-to-gamma-lut/), as used by the
+[HDR Gamma Fix](https://github.com/kaeldrin-gh/HDR-Gamma-Fix) tray app (MIT). This widget reimplements the
+formula; it doesn't bundle HDR Gamma Fix or Argyll CMS.
