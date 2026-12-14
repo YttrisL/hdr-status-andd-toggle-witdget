@@ -2,8 +2,8 @@
 
 A tiny always-on-top overlay that shows, at a glance, whether HDR is on or off, and switches it with one click.
 
-Windows only gives you the HDR switch deep in *Settings → System → Display*, or the `Win + Alt + B` shortcut,
-which acts on whatever screen has focus and shows nothing. This widget sits wherever you put it, tells you the
+Windows only gives you the HDR switch deep in *Settings → System → Display*, or the `Win + Alt + B` shortcut
+which acts on all screens at once. This widget sits wherever you put it, tells you the
 state, and lets you pick exactly which monitors it controls.
 
 It works best with multiple monitors, where it can sit on a side screen while you play on the HDR one, but it
@@ -26,7 +26,7 @@ works just as well on a single monitor.
 - **Choose your monitors**: one, several, or every HDR-capable monitor. Right-click → *HDR monitors* and tick
   the ones you want.
 - **Gamma correction** (optional): while HDR is on, loads a gamma 2.2, 2.4, 2.6, 2.8 or 3.0 curve so SDR content
-  stops looking washed out. Right-click → *Gamma correction*. Off by default.
+  stops looking washed out. Right-click → *Gamma correction*. Off by default. (You should really only use 2.2, but others are available if you have need for them.)
 - **Put it anywhere**: drag it anywhere, even over the taskbar, then lock it. It comes back to the same spot
   after a reboot.
 - **App exceptions**: list the apps it shouldn't stay on top of. When one of them is in front of the widget, the
