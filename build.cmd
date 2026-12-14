@@ -12,7 +12,7 @@ if not defined VSDIR (
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1 || exit /b 1
 cd /d "%~dp0"
 cl /nologo /std:c++17 /O1 /MT /EHsc /W4 /utf-8 /DUNICODE /D_UNICODE HdrToggleWidget.cpp ^
-   /link /SUBSYSTEM:WINDOWS ^
+   /link /SUBSYSTEM:WINDOWS /DELAYLOAD:uxtheme.dll /DELAYLOAD:d2d1.dll /DELAYLOAD:dwrite.dll delayimp.lib ^
    /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" ^
    /OUT:HdrToggleWidget.exe || exit /b 1
 del /q HdrToggleWidget.obj 2>nul

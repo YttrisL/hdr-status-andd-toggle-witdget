@@ -33,8 +33,12 @@ works just as well on a single monitor.
   widget steps aside.
 - **Your words, your colors**: rename every state and pick its color in a small text file. Changes show up
   instantly. Three text sizes.
-- **Featherweight**: one ~250 KB native exe, no runtime to install, no admin rights, about 0.1 % of one CPU core
-  and a couple of MB of RAM. It never steals focus and has no taskbar button. It doesn't use the network.
+- **Blends into your taskbar** (optional): the *Default* theme is bold outlined text, readable over anything.
+  The *Windows 10* and *Windows 11* themes use the taskbar clock's own font, size and smoothing, without outline:
+  *Medium* is the clock's size, *Small* and *Large* one step down and up. Their white text turns black on a light
+  taskbar. The match was checked at 100 % display scaling with a dark taskbar.
+- **Featherweight**: one ~260 KB native exe, no runtime to install, no admin rights, about 0.1 % of one CPU core
+  and a few MB of RAM. It never steals focus and has no taskbar button. It doesn't use the network.
 
 ## Install
 
@@ -50,8 +54,8 @@ Don't want it at startup? Untick **Start with Windows** in its right-click menu.
 
 - **Click** the text to switch HDR: on if it is off, off if it is on.
 - **Drag** the text to move it (while *Lock position* is off). A click that doesn't move still switches HDR.
-- **Right-click** for the menu: turn HDR on or off, choose the monitors, gamma correction, lock position, text
-  size, edit settings, start with Windows, diagnostics, exit.
+- **Right-click** for the menu: turn HDR on or off, choose the monitors, gamma correction, lock position, theme,
+  text size, edit settings, start with Windows, diagnostics, exit.
 
 ### Choosing the monitors
 
@@ -87,6 +91,8 @@ Labels and settings live in one file, `%APPDATA%\HdrToggleWidget\settings.ini`: 
 opens it, and changes apply as soon as you save. Labels are under `[Labels]`, colors under `[Colors]` as
 `#RRGGBB`. App exceptions go in `HideOver`, separated by `;` (for example `HideOver=vmconnect.exe;mstsc.exe` to
 add Remote Desktop).
+
+The theme is `Theme`: `Default`, `Windows10` or `Windows11` (also in the right-click menu).
 
 The monitors are in `Monitors`, separated by `;`. Empty means every HDR-capable monitor. Each entry can be:
 
