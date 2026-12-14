@@ -32,7 +32,7 @@ works just as well on a single monitor.
 - **App exceptions**: list the apps it shouldn't stay on top of. When one of them is in front of the widget, the
   widget steps aside.
 - **Your words, your colors**: rename every state and pick its color in a small text file. Changes show up
-  instantly. Three text sizes.
+  instantly. Three text sizes, aligned left, center or right.
 - **Blends into your taskbar** (optional): the *Default* theme is bold outlined text, readable over anything.
   The *Windows 10* and *Windows 11* themes use the taskbar clock's own font, size and smoothing, without outline:
   *Medium* is the clock's size, *Small* and *Large* one step down and up. Their white text turns black on a light
@@ -55,7 +55,7 @@ Don't want it at startup? Untick **Start with Windows** in its right-click menu.
 - **Click** the text to switch HDR: on if it is off, off if it is on.
 - **Drag** the text to move it (while *Lock position* is off). A click that doesn't move still switches HDR.
 - **Right-click** for the menu: turn HDR on or off, choose the monitors, gamma correction, lock position, theme,
-  text size, edit settings, start with Windows, diagnostics, exit.
+  text size, text align, edit settings, start with Windows, diagnostics, exit.
 
 ### Choosing the monitors
 
@@ -93,6 +93,9 @@ opens it, and changes apply as soon as you save. Labels are under `[Labels]`, co
 add Remote Desktop).
 
 The theme is `Theme`: `Default`, `Windows10` or `Windows11` (also in the right-click menu).
+
+`TextAlign` places the text in the widget, which is as wide as its longest label: `Left`, `Center` (default) or
+`Right` (also in the right-click menu, under *Text align*).
 
 The monitors are in `Monitors`, separated by `;`. Empty means every HDR-capable monitor. Each entry can be:
 
